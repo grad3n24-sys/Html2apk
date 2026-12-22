@@ -1,0 +1,151 @@
+name: HTML to APK
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: Название приложения
+        default: My App
+      id:
+        description: Id пакета (маленькие латинские буквы и точки)
+        default: app.myhtml.app
+  push:
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      APP_NAME: ${{ inputs.name || 'My App' }}
+      APP_ID: ${{ inputs.id || 'app.myhtml.app' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -e
+          mkdir -p src assets res/drawable obj
+          if [ -d www ]; then cp -r www/. assets/; else cp index.html assets/; fi
+          [ -f assets/index.html ] || { echo "Нет файла index.html (в папке www или в корне)"; exit 1; }
+          if [ -f assets/icon.png ]; then cp assets/icon.png res/drawable/icon.png; else
+          cat > res/drawable/icon.xml <<'EOF'
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+          <item><shape android:shape="oval"><solid android:color="#000000"/><size android:width="96dp" android:height="96dp"/></shape></item>
+          <item android:left="32dp" android:top="32dp" android:right="32dp" android:bottom="32dp"><shape android:shape="oval"><solid android:color="#d71921"/></shape></item>
+          </layer-list>
+          EOF
+          fi
+          cat > src/Main.java <<'EOF'
+          package app.dotwall;
+          import android.app.*;
+          import android.os.*;
+          import android.webkit.*;
+          import android.graphics.*;
+          import android.content.*;
+          import android.net.Uri;
+          import android.util.Base64;
+          import java.io.OutputStream;
+          public class Main extends Activity {
+            WebView w;
+            public void onCreate(Bundle b){
+              super.onCreate(b);
+              w=new WebView(this);
+              w.setBackgroundColor(Color.BLACK);
+              WebSettings s=w.getSettings();
+              s.setJavaScriptEnabled(true);
+              s.setDomStorageEnabled(true);
+              s.setMediaPlaybackRequiresUserGesture(false);
+              w.addJavascriptInterface(this,"Android");
+              w.setWebViewClient(new WebViewClient(){
+                public boolean shouldOverrideUrlLoading(WebView v,String u){
+                  if(u.startsWith("http")){ try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(u)));}catch(Exception e){} return true; }
+                  return false;
+                }
+              });
+              w.setDownloadListener(new DownloadListener(){
+                public void onDownloadStart(String url,String ua,String cd,String mime,long len){
+                  if(url.startsWith("data:")){
+                    int c=url.indexOf(',');
+                    String head=url.substring(5,c);
+                    String m=head.split(";")[0];
+                    if(m.length()==0) m="application/octet-stream";
+                    if(head.contains("base64")) store(m,Base64.decode(url.substring(c+1),Base64.DEFAULT),false);
+                  }
+                }
+              });
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+            public void onBackPressed(){ if(w.canGoBack()) w.goBack(); else super.onBackPressed(); }
+            void store(String mime,byte[] raw,boolean share){
+              String msg;
+              try{
+                if(Build.VERSION.SDK_INT<29) msg="Нужен Android 10 или новее";
+                else{
+                  String ext=mime.contains("/")?mime.substring(mime.indexOf('/')+1):"bin";
+                  boolean img=mime.startsWith("image/");
+                  ContentValues v=new ContentValues();
+                  v.put("_display_name","file_"+System.currentTimeMillis()+"."+ext);
+                  v.put("mime_type",mime);
+                  v.put("relative_path",img?"Pictures/"+getTitle():"Download");
+                  Uri tbl=Uri.parse(img?"content://media/external/images/media":"content://media/external/downloads");
+                  Uri u=getContentResolver().insert(tbl,v);
+                  OutputStream o=getContentResolver().openOutputStream(u);
+                  o.write(raw); o.close();
+                  msg="Сохранено";
+                  if(share){
+                    Intent i=new Intent(Intent.ACTION_SEND);
+                    i.setType(mime);
+                    i.putExtra(Intent.EXTRA_STREAM,u);
+                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(i,"Поделиться"));
+                  }
+                }
+              }catch(Exception e){ msg="Не получилось сохранить"; }
+              toast(msg);
+            }
+            void toast(final String msg){
+              final String js="if(window.done)done('"+msg+"')";
+              runOnUiThread(new Runnable(){public void run(){
+                android.widget.Toast.makeText(Main.this,msg,android.widget.Toast.LENGTH_SHORT).show();
+                w.evaluateJavascript(js,null);}});
+            }
+            @JavascriptInterface public void run(final String kind,final String data){
+              try{
+                byte[] raw=Base64.decode(data,Base64.DEFAULT);
+                if(kind.equals("save")||kind.equals("share")) store("image/png",raw,kind.equals("share"));
+                else{
+                  Bitmap bm=BitmapFactory.decodeByteArray(raw,0,raw.length);
+                  WallpaperManager.class.getMethod("setBitmap",Bitmap.class,Rect.class,boolean.class,int.class)
+                    .invoke(WallpaperManager.getInstance(this),bm,null,true,kind.equals("lock")?2:1);
+                  toast("Обои установлены");
+                }
+              }catch(Exception e){ toast("Не получилось"); }
+            }
+          }
+          EOF
+          cat > gen.py <<'EOF'
+          import os,re
+          n=os.environ["APP_NAME"].strip() or "My App"
+          p=os.environ["APP_ID"].strip()
+          if not re.fullmatch(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+",p): p="app.myhtml.app"
+          n=n.replace("&","").replace("<","").replace(">","").replace('"',"")
+          ic="@drawable/icon"
+          open("AndroidManifest.xml","w",encoding="utf-8").write("""<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="%s" android:versionCode="1" android:versionName="1.0">
+          <uses-permission android:name="android.permission.INTERNET"/>
+          <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+          <application android:label="%s" android:icon="%s">
+          <activity android:name="app.dotwall.Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.Material.NoActionBar">
+          <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+          </activity></application></manifest>""" % (p,n,ic))
+          EOF
+          python3 gen.py
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          J=$(ls -d $ANDROID_HOME/platforms/android-* | sort -V | tail -1)/android.jar
+          javac -encoding utf-8 -source 8 -target 8 -bootclasspath $J -d obj src/Main.java
+          $BT/d8 --min-api 24 --lib $J --output . $(find obj -name '*.class')
+          $BT/aapt package -f -M AndroidManifest.xml -S res -A assets -I $J --min-sdk-version 24 --target-sdk-version 34 -F u.apk
+          $BT/aapt add u.apk classes.dex
+          $BT/zipalign -f 4 u.apk al.apk
+          keytool -genkeypair -keystore k.jks -storepass android -keypass android -alias k -keyalg RSA -keysize 2048 -validity 9999 -dname CN=App
+          $BT/apksigner sign --ks k.jks --ks-pass pass:android --out app.apk al.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APK
+          path: app.apk
