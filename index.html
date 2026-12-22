@@ -1,0 +1,89 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dotwall</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#000;color:#fff;font-family:monospace;height:100vh;display:flex;flex-direction:column;padding:16px;gap:12px}
+header{display:flex;justify-content:space-between;align-items:center;font-size:20px;letter-spacing:3px}
+header i{width:10px;height:10px;border-radius:50%;background:#d71921}
+main{flex:1;min-height:0;display:flex;justify-content:center}
+#c{height:100%;max-width:100%;object-fit:contain;border:1px solid #333;border-radius:24px}
+button{background:#000;color:#fff;border:1px solid #555;border-radius:40px;padding:14px 6px;font:14px monospace;flex:1}
+button:active{background:#333}
+#gen{background:#fff;color:#000;flex:none;font-size:16px}
+#g{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}#g canvas{width:100%;border:2px solid #333;border-radius:8px}#g canvas.on{border-color:#d71921}
+nav{display:flex;gap:8px}
+p{height:16px;text-align:center;font-size:12px;color:#aaa}
+</style></head><body>
+<header>dotwall<i></i></header><main><canvas id="c"></canvas></main><div id="g"></div><p id="m"></p>
+<button id="gen">Ещё 12 вариантов</button>
+<button onclick="act('share')">Поделиться</button>
+<nav><button onclick="act('home')">На экран</button><button onclick="act('lock')">На блокировку</button><button onclick="act('save')">Сохранить</button></nav>
+<script>
+var c=document.getElementById('c'),x=c.getContext('2d'),m=document.getElementById('m');
+var W=Math.min(1440,Math.round(screen.width*devicePixelRatio))||1080,H=Math.round(W*Math.max(screen.height,screen.width)/Math.min(screen.height,screen.width))||2400;
+c.width=W;c.height=H;
+var seed=1;
+function rnd(){seed=seed*16807%2147483647;return seed/2147483647}
+function R(a,b){return a+rnd()*(b-a)}
+function dot(a,b,r,col){x.fillStyle=col;x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+function draw(t,sd){
+ seed=sd;rnd();rnd();
+ var light=rnd()<.2,fg=light?'#111':'#eee',red=['#d71921','#ff6a00','#ffd400','#00b37a','#2f6bff','#b14cff'][Math.floor(rnd()*6)];
+ x.fillStyle=light?'#e8e8e8':'#000';x.fillRect(0,0,W,H);
+ var s=W/Math.floor(R(34,52)),cx=W*R(.35,.65),cy=H*R(.42,.6),r=W*R(.25,.38),p=R(0,6),f=R(2,5),sq=rnd()<.2;
+ var h=[],k;for(k=0;k<80;k++)h.push(rnd());
+ var hl=Math.hypot,sin=Math.sin,abs=Math.abs,at=Math.atan2;
+ for(var gy=0,j=s/2;j<H;j+=s,gy++)for(var gx=0,i=s/2;i<W;i+=s,gx++){
+  var dx=i-cx,dy=j-cy,d=hl(dx,dy),a=at(dy,dx),u=i/W,w=j/H,v=0,col=fg,star=rnd()<.015?.5:0,n=rnd();
+  if(t==0){ // планета с кольцом
+   var e=hl(dx*.94+dy*.34,(dy*.94-dx*.34)*3.3);v=star;
+   if(d<r*.8)v=Math.max(.12,.55-(dx+dy)/r*.55);
+   if(abs(e-r*1.45)<s*2&&(d>r*.8||dy*.94-dx*.34>0)){v=.85;col=red}}
+  if(t==1){ // горы и солнце
+   v=star;if(hl(dx,j-H*.4)<r*.7){v=.9;col=red}
+   for(k=0;k<3;k++){var top=H*(.52+k*.11)+sin(u*f*(k+1)+p+k*2)*H*.04+abs(sin(u*9+p*k))*H*.035;if(j>top){v=j-top<s*1.3?1:.15+k*.18;col=fg}}}
+  if(t==2){ // галактика
+   var q=sin(a*Math.floor(2+h[0]*3)-d/W*f*5+p);v=q>.3?Math.max(0,1-d/(W*.85))*(.6+n*.5):star;if(d<r*.22){v=1;col=red}}
+  if(t==3){ // ночной город
+   var b=Math.floor(gx/4),top=H*(.45+h[b]*.3);v=star;
+   if(hl(i-W*.75,j-H*.22)<r*.4)v=.9;
+   if(j>top&&gx%4!=3){v=.2;if((gx+gy)%2&&h[(b*7+gy)%80]>.65){v=.8;col=red}}}
+  if(t==4){ // затмение
+   var g=d-r;v=g<0?0:Math.max(star,(1-g/(r*1.3))*(.55+.45*sin(a*14+p)*sin(a*5)));if(abs(g)<s){v=1;col=red}}
+  if(t==5){ // цифровой дождь
+   var y=(gy+Math.floor(h[gx%80]*60))%Math.floor(14+h[(gx+31)%80]*22);v=y<12?(y+1)/13:0;if(y==11){v=1;col=red}}
+  if(t==6){ // тоннель
+   var mm=Math.max(abs(dx),abs(dy)*.6),l=Math.log(mm+1)*7+p;v=Math.floor(l)%2?Math.min(1,mm/W*1.8):0;if(Math.floor(l)%8==1)col=red}
+  if(t==7){ // мозаика дуг
+   var z=s*6,bx=Math.floor(i/z),by=Math.floor(j/z),lx=i/z-bx,ly=j/z-by,o=h[(bx*13+by*7)%80];
+   if(o>.5)lx=1-lx;var e1=abs(hl(lx,ly)-.5),e2=abs(hl(1-lx,1-ly)-.5);v=Math.min(e1,e2)<.14?.9:.08;if(o%.1<.02&&v>.5)col=red}
+  if(t==8){ // эквалайзер
+   var amp=H*(.05+h[Math.floor(gx/2)%80]*.25)*(1-abs(u-.5));v=abs(dy)<amp&&gx%2==0?1-abs(dy)/amp*.6:.05;if(abs(dy)<amp*.25&&v>.1)col=red}
+  if(t==9){ // карта высот
+   var q9=sin(u*f*2+p)+sin(w*f*4+h[1]*6)+sin((u+w)*f*3+h[2]*6)+sin(hl(u-h[3],w-h[4])*14);v=abs((q9*2.2%1+1)%1-.5)<.2?.75:.06;if(q9>1.8){col=red;v=.8}}
+  if(t==10){ // закат на море
+   v=star;if(j<cy){if(d<r&&!(dy>-r*.6&&gy%4==0)){v=.95;col=red}}else{v=abs(sin(gy*1.7+sin(u*12+gy)*2+p))*.6;if(abs(dx)<r*(1-(j-cy)/H)&&n>.35){v=.9;col=red}}}
+  if(t==11){ // взрыв частиц
+   var ray=h[Math.floor((a+3.15)*12.6)%80];v=d<r*(.5+ray*2.2)&&d>r*.3&&n<.7-d/W*.4?n+.3:star;if(ray>.75&&v>.1)col=red}
+  v=Math.min(v,1);
+  if(v>.04){if(sq){x.fillStyle=col;x.fillRect(i-s*.42*v,j-s*.42*v,s*.84*v,s*.84*v)}else dot(i,j,s*.47*v,col)}
+ }
+ m.textContent='';
+}
+function gen(){
+ var g=document.getElementById('g');g.innerHTML='';
+ for(var t=0;t<12;t++){(function(t,sd){
+  var q=document.createElement('canvas');q.width=90;q.height=Math.round(90*H/W);
+  draw(t,sd);q.getContext('2d').drawImage(c,0,0,q.width,q.height);
+  q.onclick=function(){draw(t,sd);var a=g.children;for(var i=0;i<a.length;i++)a[i].className='';q.className='on'};
+  g.appendChild(q);
+ })(t,1+Math.floor(Math.random()*2e9))}
+ g.firstChild.onclick();
+}
+function act(k){
+ var u=c.toDataURL('image/png');
+ if(!window.Android&&k=='share'&&navigator.canShare){c.toBlob(function(b){var f=new File([b],'dotwall.png',{type:'image/png'});if(navigator.canShare({files:[f]}))navigator.share({files:[f]});else done('Браузер не умеет делиться, нажмите «Сохранить»')});return}
+ if(window.Android){m.textContent='Подождите…';Android.run(k,u.split(',')[1])}
+ else{var l=document.createElement('a');l.href=u;l.download='dotwall.png';l.click();m.textContent='Файл скачан, установите его через галерею'}
+}
+function done(t){m.textContent=t}
+document.getElementById('gen').onclick=gen;gen();
+</script></body></html>
