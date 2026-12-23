@@ -34,7 +34,7 @@ jobs:
           cat > stub/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
-            <application android:label="App" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+            <application android:label="App" android:icon="@drawable/icon" android:theme="@android:style/Theme.Material.Light.NoActionBar">
               <activity android:name="com.h2a.stub.Main" android:exported="true"
                   android:configChanges="orientation|screenSize|keyboardHidden">
                 <intent-filter>
@@ -49,21 +49,55 @@ jobs:
           cat > stub/src/main/java/com/h2a/stub/Main.java <<'EOF'
           package com.h2a.stub;
           import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
           import android.os.Bundle;
           import android.webkit.*;
           public class Main extends Activity {
+            WebView w;
+            ValueCallback<Uri[]> files;
             protected void onCreate(Bundle b) {
               super.onCreate(b);
-              WebView w = new WebView(this);
+              String c = "00";
+              try (java.util.Scanner s = new java.util.Scanner(getAssets().open("config.txt"))) { c = s.next(); }
+              catch (Exception e) {}
+              if (c.charAt(0) == '1') getWindow().getDecorView().setSystemUiVisibility(4 | 2 | 4096);
+              if (c.charAt(1) == '1') setRequestedOrientation(6);
+              w = new WebView(this);
               w.getSettings().setJavaScriptEnabled(true);
               w.getSettings().setDomStorageEnabled(true);
-              w.setWebViewClient(new WebViewClient());
-              w.setWebChromeClient(new WebChromeClient());
+              w.getSettings().setAllowFileAccess(true);
+              w.getSettings().setAllowFileAccessFromFileURLs(true);
+              w.setWebViewClient(new WebViewClient() {
+                public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                  if ("file".equals(r.getUrl().getScheme())) return false;
+                  try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception e) {}
+                  return true;
+                }
+              });
+              w.setWebChromeClient(new WebChromeClient() {
+                public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                  if (files != null) files.onReceiveValue(null);
+                  files = cb;
+                  startActivityForResult(p.createIntent(), 1);
+                  return true;
+                }
+              });
               setContentView(w);
-              w.loadUrl("file:///android_asset/index.html");
+              w.loadUrl("file:///android_asset/www/index.html");
+            }
+            protected void onActivityResult(int q, int r, Intent d) {
+              if (files != null) files.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r, d));
+              files = null;
+            }
+            public void onBackPressed() {
+              if (w.canGoBack()) w.goBack(); else super.onBackPressed();
             }
           }
           EOF
+
+          mkdir -p stub/src/main/res/drawable-nodpi
+          echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpPRAAAAABJRU5ErkJggg== | base64 -d > stub/src/main/res/drawable-nodpi/icon.png
 
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' }
@@ -108,7 +142,9 @@ jobs:
           import java.util.zip.*;
 
           public class Main extends Activity {
-            EditText name;
+            EditText name, pkg, ver;
+            CheckBox full, land;
+            byte[] icon;
             byte[] html;
 
             protected void onCreate(Bundle b) {
@@ -119,13 +155,26 @@ jobs:
               name = new EditText(this);
               name.setHint("Название приложения");
               Button pick = new Button(this);
-              pick.setText("1. Выбрать HTML");
+              pick.setText("1. Выбрать HTML или ZIP");
+              Button ava = new Button(this);
+              ava.setText("Выбрать иконку");
+              pkg = new EditText(this);
+              pkg.setHint("ID, напр. com.me.game (необязательно)");
+              ver = new EditText(this);
+              ver.setHint("Номер версии: 1, 2, 3...");
+              ver.setInputType(2);
+              full = new CheckBox(this);
+              full.setText("Полный экран");
+              land = new CheckBox(this);
+              land.setText("Горизонтально");
               Button make = new Button(this);
               make.setText("2. Создать APK");
-              l.addView(name); l.addView(pick); l.addView(make);
+              for (android.view.View x : new android.view.View[]{name, pkg, ver, full, land, pick, ava, make}) l.addView(x);
+              ava.setOnClickListener(v -> startActivityForResult(
+                new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), 3));
               setContentView(l);
               pick.setOnClickListener(v -> startActivityForResult(
-                new Intent(Intent.ACTION_GET_CONTENT).setType("text/html"), 1));
+                new Intent(Intent.ACTION_GET_CONTENT).setType("*/*"), 1));
               make.setOnClickListener(v -> {
                 if (html == null || name.length() == 0) { toast("Нужны название и HTML"); return; }
                 startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -139,7 +188,15 @@ jobs:
               try {
                 if (req == 1) {
                   html = read(getContentResolver().openInputStream(data.getData()));
-                  toast("HTML загружен");
+                  toast("Файл загружен");
+                } else if (req == 3) {
+                  android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeStream(
+                    getContentResolver().openInputStream(data.getData()));
+                  ByteArrayOutputStream png = new ByteArrayOutputStream();
+                  android.graphics.Bitmap.createScaledBitmap(bm, 192, 192, true)
+                    .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png);
+                  icon = png.toByteArray();
+                  toast("Иконка загружена");
                 } else {
                   File apk = build();
                   try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
@@ -166,14 +223,25 @@ jobs:
                   if (n.equals("AndroidManifest.xml")) {
                     AndroidManifestBlock m = AndroidManifestBlock.load(new ByteArrayInputStream(d));
                     String title = name.getText().toString();
-                    m.setPackageName("com.h2a.a" + Integer.toHexString(title.hashCode()));
+                    String id = pkg.getText().toString().trim();
+                    if (id.isEmpty()) id = "com.h2a.a" + Integer.toHexString(title.hashCode());
+                    if (!id.matches("[a-zA-Z]\\w*(\\.[a-zA-Z]\\w*)+")) throw new Exception("Неверный ID");
+                    m.setPackageName(id);
+                    String vs = ver.getText().toString();
+                    int code = vs.isEmpty() ? 1 : Integer.parseInt(vs);
+                    m.setVersionCode(code);
+                    m.setVersionName(String.valueOf(code));
                     m.getApplicationElement()
                       .searchAttributeByResourceId(0x01010001).setValueAsString(title);
                     m.refresh();
                     put(z, n, m.getBytes(), ZipEntry.DEFLATED);
+                  } else if (n.startsWith("res/") && n.endsWith(".png") && icon != null) {
+                    put(z, n, icon, e.getMethod());
                   } else put(z, n, d, e.getMethod());
                 }
-                put(z, "assets/index.html", html, ZipEntry.DEFLATED);
+                String cfg = (full.isChecked() ? "1" : "0") + (land.isChecked() ? "1" : "0");
+                put(z, "assets/config.txt", cfg.getBytes(), ZipEntry.DEFLATED);
+                addSite(z);
               }
               KeyStore ks = KeyStore.getInstance("AndroidKeyStore");
               ks.load(null);
@@ -191,6 +259,33 @@ jobs:
                 .setInputApk(raw).setOutputApk(out).setMinSdkVersion(24)
                 .setV1SigningEnabled(false).setV2SigningEnabled(true).build().sign();
               return out;
+            }
+
+            void addSite(ZipOutputStream z) throws Exception {
+              if (html.length < 2 || html[0] != 'P' || html[1] != 'K') {
+                put(z, "assets/www/index.html", html, ZipEntry.DEFLATED);
+                return;
+              }
+              Map<String, byte[]> all = new LinkedHashMap<>();
+              String root = null;
+              try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(html))) {
+                for (ZipEntry e; (e = in.getNextEntry()) != null; ) {
+                  if (e.isDirectory()) continue;
+                  ByteArrayOutputStream o = new ByteArrayOutputStream();
+                  byte[] buf = new byte[8192];
+                  for (int k; (k = in.read(buf)) > 0; ) o.write(buf, 0, k);
+                  String n = e.getName();
+                  all.put(n, o.toByteArray());
+                  if (n.equals("index.html") || n.endsWith("/index.html")) {
+                    String r = n.substring(0, n.length() - 10);
+                    if (root == null || r.length() < root.length()) root = r;
+                  }
+                }
+              }
+              if (root == null) throw new Exception("В ZIP нет index.html");
+              for (Map.Entry<String, byte[]> f : all.entrySet())
+                if (f.getKey().startsWith(root))
+                  put(z, "assets/www/" + f.getKey().substring(root.length()), f.getValue(), ZipEntry.DEFLATED);
             }
 
             static void put(ZipOutputStream z, String n, byte[] d, int method) throws IOException {
