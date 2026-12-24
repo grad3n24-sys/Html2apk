@@ -113,9 +113,19 @@ jobs:
           }
           EOF
 
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48">
+            <path android:fillColor="#1565C0" android:pathData="M10,2H38Q46,2 46,10V38Q46,46 38,46H10Q2,46 2,38V10Q2,2 10,2Z"/>
+            <path android:strokeColor="#FFFFFF" android:strokeWidth="3.5" android:strokeLineCap="round" android:strokeLineJoin="round"
+                android:pathData="M17,16L9,24L17,32M31,16L39,24L31,32M27,13L21,35"/>
+          </vector>
+          EOF
+
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-            <application android:label="HTML2APK" android:theme="@android:style/Theme.Material.Light">
+            <application android:label="HTML2APK" android:icon="@drawable/ic" android:theme="@android:style/Theme.Material.Light">
               <activity android:name=".Main" android:exported="true">
                 <intent-filter>
                   <action android:name="android.intent.action.MAIN"/>
