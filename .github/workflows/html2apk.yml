@@ -97,7 +97,7 @@ jobs:
           EOF
 
           mkdir -p stub/src/main/res/drawable-nodpi
-          echo iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpPRAAAAABJRU5ErkJggg== | base64 -d > stub/src/main/res/drawable-nodpi/icon.png
+          echo iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAZElEQVR4nO3PMQ0AIADAMKxgGqMIABEcDcmO/d2Ya5+fGxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWhAAxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWjAaxfHNPJaLv6u9QAAAABJRU5ErkJggg== | base64 -d > stub/src/main/res/drawable-nodpi/icon.png
 
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' }
